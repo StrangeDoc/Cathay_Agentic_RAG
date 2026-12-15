@@ -105,4 +105,6 @@ def get_llm_provider(settings: Settings | None=None) -> LLMProvider:
     if settings.has_openai_config():
         logger.warning('falling_back_to_openai', reason='configured provider unavailable')
         return OpenAICompatibleProvider(settings)
-    raise ValueError('No LLM provider configured. Please set either Azure OpenAI or OpenAI credentials in your .env file. See .env.example for details.')
+    from .mock import MockLLMProvider
+    logger.warning('falling_back_to_mock_llm', reason='no API credentials configured')
+    return MockLLMProvider()

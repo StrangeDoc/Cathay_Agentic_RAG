@@ -15,7 +15,7 @@ class MockLLMProvider:
     ARTICLE_PATTERN = re.compile('第([一二三四五六七八九十百\\d]+)條')
     EVIDENCE_PATTERN = re.compile('【(第(\\d+)條[^】]*)】\\n([^\\n]*)\\n([^\\n]*)')
     DIGITS = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
-    EXCLUSION_WORDS = ('不保', '不理賠', '不可理賠', '不賠', '除外')
+    EXCLUSION_WORDS = ('不保', '不理賠', '不可理賠', '不賠', '不給付', '不負理賠責任', '不承保', '除外')
     DOCUMENT_WORDS = ('文件', '資料', '證明', '檢具', '如何申請', '怎麼申請', '申請流程', '理賠流程')
     FOLLOW_UP_PREFIXES = ('那麼', '那', '這個', '這', '它', '如果是這樣', '所以')
     SPLIT_PATTERN = re.compile('[？?]')

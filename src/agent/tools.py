@@ -1,4 +1,5 @@
 import inspect
+import re
 from dataclasses import dataclass
 from typing import Any
 from src.ingestion import Chunk
@@ -74,7 +75,7 @@ class AgentTools:
             catalog.sort(key=lambda c: c.article_number or 0)
             chunks = catalog[:max(top_k, len(catalog))]
         else:
-            core = [c for c in catalog if (c.chapter_number or 0) <= 3]
+            core = [c for c in catalog if (c.chapter_number or 0) <= 3 or self._names_rider(c, query or '')]
             core.sort(key=lambda c: (c.chapter_number or 0, c.article_number or 0))
             chunks = core
         if chunks:
@@ -83,6 +84,13 @@ class AgentTools:
         else:
             message = '未找到不保事項條款'
         return ToolResult(tool_name='list_exclusions', success=bool(chunks), chunks=chunks, message=message, metadata={'coverage_filter': coverage_filter})
+
+    def _names_rider(self, chunk: Chunk, query: str) -> bool:
+        product = re.match('^(.{2,}?)保險', chunk.article_title or '')
+        if product and product.group(1) in query:
+            return True
+        coverage = coverage_of_article(chunk.article_number)
+        return bool(coverage) and coverage in query
 
     def get_claim_documents(self, coverage_filter: str | None=None, query: str | None=None, top_k: int=10) -> ToolResult:
         coverage_filter = normalize_coverage(coverage_filter)

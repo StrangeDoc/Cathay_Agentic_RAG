@@ -8,7 +8,7 @@ import streamlit as st
 from src.agent import AgentPlanner, AgentTools, ConversationMemory
 from src.config import get_settings
 from src.ingestion import InsuranceDocumentChunker
-from src.llm import get_llm_provider
+from src.llm import MockLLMProvider, get_llm_provider
 from src.retrieval import HybridRetriever
 from src.utils import setup_logging
 
@@ -37,6 +37,8 @@ def initialize_agent():
     status = st.status('正在初始化系統...', expanded=True)
     try:
         llm = get_llm_provider(settings)
+        if isinstance(llm, MockLLMProvider) and not settings.use_mock_llm:
+            status.write('未設定 API 金鑰，使用模擬 LLM（可離線執行，回答為示範內容）')
         vector_dir = settings.vector_store_dir
         retriever = None
         if vector_dir.exists() and any(vector_dir.iterdir()):

@@ -50,7 +50,7 @@ class AgentPlanner:
     GROUNDEDNESS_CHECK_PROMPT = '檢查以下回答是否有根據。\n\n用戶問題：{question}\n\n檢索到的條款：\n{evidence}\n\n生成的回答：\n{answer}\n\n請以 JSON 格式回答：\n{{\n    "is_grounded": true/false,\n    "missing_info": "如果不完整，說明缺少什麼資訊",\n    "suggested_query": "如果需要補充檢索，建議的搜尋詞"\n}}'
     DOCUMENT_INTENT_WORDS = ('文件', '資料', '證明', '檢具', '準備什麼', '準備哪些', '如何申請', '怎麼申請', '怎樣申請', '申請流程', '理賠流程', '申請程序')
     PROCEDURE_INTENT_WORDS = ('如何申請', '怎麼申請', '怎樣申請', '申請流程', '理賠流程', '申請程序', '怎麼辦')
-    EXCLUSION_INTENT_WORDS = ('不保', '不理賠', '不可理賠', '除外')
+    EXCLUSION_INTENT_WORDS = ('不保', '不理賠', '不可理賠', '不賠', '不給付', '不負理賠責任', '不承保', '除外')
     AMBIGUITY_RULES = [{'triggers': ('班機取消', '航班取消', '飛機取消', '班機被取消', '航班被取消'), 'resolved_by': ('導致', '因為', '由於', '延誤', '旅程取消', '行程取消', '取消旅程', '取消行程', '旅程更改', '行程更改', '替代班機', '改搭', '自行安排'), 'coverages': ('班機延誤', '旅程取消', '旅程更改'), 'excerpt_keyword': '取消', 'question': '請問您的情況比較接近哪一種？\n1. 航空公司取消班機，且沒有安排替代班機（或替代班機延誤很久）\n2. 出發前因特定事故（例如親屬病危、罷工）必須取消整個旅程\n3. 旅途中因特定事故必須更改行程'}]
 
     def __init__(self, llm_provider: LLMProvider, tools: AgentTools, memory: ConversationMemory | None=None, settings: Settings | None=None):
@@ -179,7 +179,10 @@ class AgentPlanner:
         evidence = [c for g in groups for c in g]
         if self._is_global_exclusion_question(question):
             result = self._execute_tool('list_exclusions', {'query': question}, trace)
-            groups[:] = [result.chunks]
+            kept = [g for g in groups if g and all((c.is_claim_doc for c in g))]
+            if not kept and any((w in question for w in self.DOCUMENT_INTENT_WORDS)):
+                kept = [self._execute_tool('get_claim_documents', {'query': question}, trace).chunks]
+            groups[:] = [result.chunks, *(g[:3] for g in kept)]
             return
         coverages = detect_coverages(question)
         for coverage in coverages[:3]:
