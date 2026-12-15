@@ -21,7 +21,10 @@ def _ensure_indexed(settings) -> HybridRetriever:
         retriever = HybridRetriever(llm_provider=llm, settings=settings)
         if settings.bm25_index_path.exists():
             retriever.load_bm25_index()
-        return retriever
+        if retriever.is_ready:
+            return retriever
+        console.print('[yellow]Index was built with a different embedding model or is incomplete. Rebuilding...[/yellow]')
+        return _run_indexing(settings, llm)
     console.print('[yellow]Index not found. Running initial indexing...[/yellow]')
     return _run_indexing(settings, llm)
 
@@ -37,9 +40,11 @@ def _run_indexing(settings, llm) -> HybridRetriever:
     return retriever
 
 @app.command()
-def ingest(pdf_path: Path=typer.Option(None, '--pdf', '-p', help='Path to PDF (defaults to configured path)'), force: bool=typer.Option(False, '--force', '-f', help='Force re-indexing')) -> None:
+def ingest(pdf_path: Path=typer.Option(None, '--pdf', '-p', help='Path to PDF (defaults to configured path)'), force: bool=typer.Option(False, '--force', '-f', help='Force re-indexing'), mock: bool=typer.Option(False, '--mock', '-m', help='Use mock LLM and mock embeddings (no API calls, no model download)')) -> None:
     setup_logging('INFO')
     settings = get_settings()
+    if mock:
+        settings.use_mock_llm = True
     if pdf_path:
         settings.data_dir = pdf_path.parent
         import os
@@ -95,7 +100,7 @@ def chat(show_trace: bool=typer.Option(False, '--trace', '-t', help='Show agent 
         console.print()
         console.print(Panel(Markdown(response.answer), title='回答', border_style='green'))
         if response.citations:
-            console.print(f'[dim]📄 來源: {', '.join(response.citations[:5])}[/dim]')
+            console.print(f"[dim]📄 來源: {', '.join(response.citations[:5])}[/dim]")
         if show_trace:
             _display_trace(response.trace)
 
@@ -104,7 +109,7 @@ def _display_trace(trace) -> None:
     table.add_column('步驟', style='cyan', width=12)
     table.add_column('內容', style='dim')
     for i, step in enumerate(trace.steps, 1):
-        step_type_map = {'think': '🤔 思考', 'tool_call': '🔧 工具', 'observe': '👀 觀察', 'answer': '💬 回答'}
+        step_type_map = {'rewrite': '✏️ 改寫', 'think': '🤔 思考', 'tool_call': '🔧 工具', 'observe': '👀 觀察', 'answer': '💬 回答'}
         step_label = step_type_map.get(step.step_type, step.step_type)
         content = step.content[:100] + '...' if len(step.content) > 100 else step.content
         if step.tool_name:
@@ -126,7 +131,7 @@ def ask(question: str=typer.Argument(..., help='Question to ask'), show_trace: b
     response = agent.run(question)
     console.print(Panel(Markdown(response.answer), title='回答', border_style='green'))
     if response.citations:
-        console.print(f'[dim]📄 來源: {', '.join(response.citations)}[/dim]')
+        console.print(f"[dim]📄 來源: {', '.join(response.citations)}[/dim]")
     if show_trace:
         _display_trace(response.trace)
 

@@ -5,6 +5,7 @@ from pathlib import Path
 import jieba
 from rank_bm25 import BM25Okapi
 from src.ingestion import Chunk
+from src.ingestion.chunker import matches_coverage
 from src.utils import get_logger
 logger = get_logger(__name__)
 
@@ -52,7 +53,7 @@ class BM25Retriever:
         results: list[BM25Result] = []
         for idx, score in enumerate(scores):
             chunk = self.chunks[idx]
-            if coverage_filter and chunk.coverage_type != coverage_filter:
+            if coverage_filter and (not matches_coverage(chunk, coverage_filter, by_article=exclusions_only or claim_docs_only)):
                 continue
             if exclusions_only and (not chunk.is_exclusion):
                 continue

@@ -32,6 +32,11 @@ def embed_texts(texts: list[str], settings: Settings, is_query: bool=False) -> l
         return [item.embedding for item in response.data]
     raise ValueError(f'Unknown embedding provider: {settings.embedding_provider}')
 
+def embedding_id(settings: Settings) -> str:
+    if settings.embedding_provider == 'local':
+        return f'local:{settings.local_embedding_model}'
+    return f'azure:{settings.azure_openai_embedding_deployment}'
+
 class LLMProvider(ABC):
 
     @abstractmethod
@@ -53,6 +58,10 @@ class AzureOpenAIProvider(LLMProvider):
         response = self.client.chat.completions.create(model=self.settings.azure_openai_chat_deployment, messages=messages, temperature=temperature, max_tokens=max_tokens, **kwargs)
         return response.choices[0].message.content or ''
 
+    @property
+    def embedding_id(self) -> str:
+        return embedding_id(self.settings)
+
     def embed(self, texts: list[str], **kwargs: Any) -> list[list[float]]:
         return embed_texts(texts, self.settings, is_query=bool(kwargs.get('is_query')))
 
@@ -66,6 +75,12 @@ class OpenAICompatibleProvider(LLMProvider):
     def chat(self, messages: list[dict[str, str]], temperature: float=0.1, max_tokens: int=2000, **kwargs: Any) -> str:
         response = self.client.chat.completions.create(model=self.settings.openai_chat_model, messages=messages, temperature=temperature, max_tokens=max_tokens, **kwargs)
         return response.choices[0].message.content or ''
+
+    @property
+    def embedding_id(self) -> str:
+        if self.settings.embedding_provider == 'local':
+            return embedding_id(self.settings)
+        return f'openai:{self.settings.openai_embedding_model}'
 
     def embed(self, texts: list[str], **kwargs: Any) -> list[list[float]]:
         if self.settings.embedding_provider == 'local':

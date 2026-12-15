@@ -1,9 +1,17 @@
+import re
 from dataclasses import dataclass
 from pathlib import Path
 import pdfplumber
 from pypdf import PdfReader
 from src.utils import get_logger
 logger = get_logger(__name__)
+PAGE_FOOTER_PATTERN = re.compile('^\\s*\\d{1,3}\\s*$')
+
+def strip_page_footer(text: str) -> str:
+    lines = text.rstrip('\n').split('\n')
+    if lines and PAGE_FOOTER_PATTERN.match(lines[-1]):
+        lines = lines[:-1]
+    return '\n'.join(lines)
 
 @dataclass
 class ParsedPage:
@@ -37,7 +45,7 @@ class PDFParser:
         pages = []
         with pdfplumber.open(self.pdf_path) as pdf:
             for i, page in enumerate(pdf.pages):
-                text = page.extract_text() or ''
+                text = strip_page_footer(page.extract_text() or '')
                 pages.append(ParsedPage(page_number=i + 1, text=text, char_count=len(text)))
         logger.info('parsed_with_pdfplumber', page_count=len(pages))
         return pages
@@ -46,7 +54,7 @@ class PDFParser:
         pages = []
         reader = PdfReader(self.pdf_path)
         for i, page in enumerate(reader.pages):
-            text = page.extract_text() or ''
+            text = strip_page_footer(page.extract_text() or '')
             pages.append(ParsedPage(page_number=i + 1, text=text, char_count=len(text)))
         logger.info('parsed_with_pypdf', page_count=len(pages))
         return pages

@@ -55,7 +55,7 @@ class ConversationMemory:
                 if chunk.article_number:
                     article_numbers.add(chunk.article_number)
         if coverage_types:
-            summary_parts.append(f'已討論的保障項目：{', '.join(coverage_types)}')
+            summary_parts.append(f"已討論的保障項目：{', '.join(coverage_types)}")
         if article_numbers:
             articles_str = ', '.join((f'第{n}條' for n in sorted(article_numbers)))
             summary_parts.append(f'已引用的條款：{articles_str}')

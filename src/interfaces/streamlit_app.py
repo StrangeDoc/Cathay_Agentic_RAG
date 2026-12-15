@@ -30,12 +30,13 @@ def initialize_agent():
         try:
             llm = get_llm_provider(settings)
             vector_dir = settings.vector_store_dir
+            retriever = None
             if vector_dir.exists() and any(vector_dir.iterdir()):
                 st.info('載入現有索引...')
                 retriever = HybridRetriever(llm_provider=llm, settings=settings)
                 if settings.bm25_index_path.exists():
                     retriever.load_bm25_index()
-            else:
+            if retriever is None or not retriever.is_ready:
                 st.info('建立新索引...')
                 chunker = InsuranceDocumentChunker(settings.pdf_path)
                 chunks = chunker.chunk_from_pdf()
@@ -59,7 +60,7 @@ def initialize_agent():
 def display_trace(trace):
     with st.expander('🔍 執行軌跡', expanded=False):
         for i, step in enumerate(trace.steps, 1):
-            step_icons = {'think': '🤔', 'tool_call': '🔧', 'observe': '👀', 'answer': '💬'}
+            step_icons = {'rewrite': '✏️', 'think': '🤔', 'tool_call': '🔧', 'observe': '👀', 'answer': '💬'}
             icon = step_icons.get(step.step_type, '•')
             col1, col2 = st.columns([1, 5])
             with col1:
@@ -75,8 +76,8 @@ def display_trace(trace):
         st.markdown(f'**檢索條款數:** {len(trace.retrieved_chunks)}')
         if trace.retrieved_chunks:
             st.markdown('**檢索到的條款:**')
-            for chunk in trace.retrieved_chunks[:5]:
-                st.markdown(f'- {chunk.citation}')
+            for citation in list(dict.fromkeys((c.citation for c in trace.retrieved_chunks)))[:10]:
+                st.markdown(f'- {citation}')
 
 def main():
     setup_logging('WARNING')
@@ -109,7 +110,7 @@ def main():
                 if st.session_state.show_trace:
                     display_trace(message['trace'])
                 if message.get('citations'):
-                    st.caption(f'📄 來源: {', '.join(message['citations'])}')
+                    st.caption(f"📄 來源: {', '.join(message['citations'])}")
     question = st.chat_input('請輸入您的問題...')
     pending = st.session_state.pop('pending_question', None)
     if pending:
@@ -125,7 +126,7 @@ def main():
             if st.session_state.show_trace:
                 display_trace(response.trace)
             if response.citations:
-                st.caption(f'📄 來源: {', '.join(response.citations)}')
+                st.caption(f"📄 來源: {', '.join(response.citations)}")
         st.session_state.messages.append({'role': 'assistant', 'content': response.answer, 'trace': response.trace, 'citations': response.citations})
 if __name__ == '__main__':
     main()

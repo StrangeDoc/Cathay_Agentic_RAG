@@ -127,6 +127,10 @@ class Evaluator:
                 response = self.agent.run(follow_up)
                 latency = time.time() - start_time
                 metrics = [MetricResult(name='latency_seconds', value=latency), MetricResult(name='iterations', value=float(response.trace.iterations)), MetricResult(name='chunks_retrieved', value=float(len(response.trace.retrieved_chunks)))]
+                if i < len(test_case.follow_up_expected_articles):
+                    follow_up_case = TestCase(id=f'{test_case.id}_followup_{i + 1}', question=follow_up, category=test_case.category, expected_articles=test_case.follow_up_expected_articles[i], expected_coverage_types=[])
+                    metrics.append(self._calc_retrieval_hit_rate(response, follow_up_case))
+                    metrics.append(self._calc_citation_correctness(response, follow_up_case))
                 results.append(EvalResult(test_id=f'{test_case.id}_followup_{i + 1}', question=follow_up, answer=response.answer, metrics=metrics, latency_seconds=latency, success=True))
             except Exception as e:
                 logger.error('follow_up_error', error=str(e))
