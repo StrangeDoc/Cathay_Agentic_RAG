@@ -137,3 +137,21 @@ class TestRealPolicyPdf:
         real_agent.run('我的班機取消了，可以申請理賠嗎？')
         response = real_agent.run('航空公司取消班機，也沒有安排替代班機')
         assert not response.needs_clarification
+
+    def test_named_rider_exclusions_are_included(self, real_agent):
+        car = [c.article_number for c in real_agent.tools.list_exclusions(query='租車事故哪些不保？').chunks]
+        assert 63 in car and 4 in car
+        assert not {55, 58, 68, 71, 79} & set(car)
+        assistance = [c.article_number for c in real_agent.tools.list_exclusions(query='急難救助有哪些除外事項？').chunks]
+        assert 79 in assistance
+
+    def test_policy_wording_triggers_exclusion_path(self, real_agent):
+        response = real_agent.run('什麼情況下保險公司不負理賠責任？')
+        assert 'list_exclusions' in [s.tool_name for s in response.trace.steps]
+        assert 4 in {c.article_number for c in real_agent.memory.turns[-1].retrieved_chunks}
+
+    def test_exclusions_with_documents_keep_claim_documents(self, real_agent):
+        real_agent.run('哪些情況不理賠？需要準備哪些文件？')
+        evidence = real_agent.memory.turns[-1].retrieved_chunks
+        assert {4, 23, 28, 31, 34, 37, 40, 41, 46} <= {c.article_number for c in evidence}
+        assert any((c.is_claim_doc for c in evidence))
