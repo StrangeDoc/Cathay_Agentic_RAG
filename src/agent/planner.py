@@ -50,6 +50,7 @@ class AgentPlanner:
     GROUNDEDNESS_CHECK_PROMPT = '檢查以下回答是否有根據。\n\n用戶問題：{question}\n\n檢索到的條款：\n{evidence}\n\n生成的回答：\n{answer}\n\n請以 JSON 格式回答：\n{{\n    "is_grounded": true/false,\n    "missing_info": "如果不完整，說明缺少什麼資訊",\n    "suggested_query": "如果需要補充檢索，建議的搜尋詞"\n}}'
     DOCUMENT_INTENT_WORDS = ('文件', '資料', '證明', '檢具', '準備什麼', '準備哪些', '如何申請', '怎麼申請', '怎樣申請', '申請流程', '理賠流程', '申請程序')
     PROCEDURE_INTENT_WORDS = ('如何申請', '怎麼申請', '怎樣申請', '申請流程', '理賠流程', '申請程序', '怎麼辦')
+    EXCLUSION_INTENT_WORDS = ('不保', '不理賠', '不可理賠', '除外')
     AMBIGUITY_RULES = [{'triggers': ('班機取消', '航班取消', '飛機取消', '班機被取消', '航班被取消'), 'resolved_by': ('導致', '因為', '由於', '延誤', '旅程取消', '行程取消', '取消旅程', '取消行程', '旅程更改', '行程更改', '替代班機', '改搭', '自行安排'), 'coverages': ('班機延誤', '旅程取消', '旅程更改'), 'excerpt_keyword': '取消', 'question': '請問您的情況比較接近哪一種？\n1. 航空公司取消班機，且沒有安排替代班機（或替代班機延誤很久）\n2. 出發前因特定事故（例如親屬病危、罷工）必須取消整個旅程\n3. 旅途中因特定事故必須更改行程'}]
 
     def __init__(self, llm_provider: LLMProvider, tools: AgentTools, memory: ConversationMemory | None=None, settings: Settings | None=None):
@@ -171,8 +172,15 @@ class AgentPlanner:
         self.memory.add_assistant_message(content=answer, retrieved_chunks=candidates, tool_calls=[s.tool_name for s in trace.steps if s.tool_name])
         return AgentResponse(answer=answer, citations=citations, trace=trace, needs_clarification=True, clarification_request=rule['question'])
 
+    def _is_global_exclusion_question(self, question: str) -> bool:
+        return any((w in question for w in self.EXCLUSION_INTENT_WORDS)) and not detect_coverages(question)
+
     def _ensure_coverage_evidence(self, question: str, groups: list[list[Chunk]], trace: AgentTrace) -> None:
         evidence = [c for g in groups for c in g]
+        if self._is_global_exclusion_question(question):
+            result = self._execute_tool('list_exclusions', {'query': question}, trace)
+            groups[:] = [result.chunks]
+            return
         coverages = detect_coverages(question)
         for coverage in coverages[:3]:
             if len(coverages) > 1 or not any((matches_coverage(c, coverage) for c in evidence)):
@@ -193,7 +201,7 @@ class AgentPlanner:
                 result = self._execute_tool('search_clauses', {'query': f'{coverage} 事故發生時之處理 報案 通知', 'coverage_filter': coverage, 'top_k': 3}, trace)
                 groups.append(result.chunks)
 
-    def _merge_evidence(self, groups: list[list[Chunk]]) -> list[Chunk]:
+    def _merge_evidence(self, groups: list[list[Chunk]], question: str='') -> list[Chunk]:
         merged: list[Chunk] = []
         seen_ids: set[str] = set()
         depth = max((len(g) for g in groups), default=0)
@@ -202,7 +210,10 @@ class AgentPlanner:
                 if i < len(group) and group[i].chunk_id not in seen_ids:
                     seen_ids.add(group[i].chunk_id)
                     merged.append(group[i])
-        return merged[:self.settings.retrieval_final_k]
+        limit = self.settings.retrieval_final_k
+        if self._is_global_exclusion_question(question):
+            limit = max(limit, 16)
+        return merged[:limit]
 
     def run(self, question: str) -> AgentResponse:
         logger.info('agent_run_start', question=question[:50])
@@ -253,7 +264,7 @@ class AgentPlanner:
             result = self.tools.search_clauses(query=standalone)
             groups.append(result.chunks)
             trace.add_step(AgentStep(step_type='tool_call', content='Fallback search', tool_name='search_clauses', tool_input={'query': standalone}, tool_result=result))
-        evidence = self._merge_evidence(groups)
+        evidence = self._merge_evidence(groups, standalone)
         answer_question = standalone if standalone == question else f'{standalone}（原始提問：{question}）'
         answer = self._generate_answer(answer_question, evidence, trace)
         groundedness = self._check_groundedness(answer_question, evidence, answer)
@@ -262,7 +273,7 @@ class AgentPlanner:
             if suggested and iterations < max_iterations:
                 result = self.tools.search_clauses(query=suggested)
                 trace.add_step(AgentStep(step_type='tool_call', content=f'Groundedness re-search: {suggested}', tool_name='search_clauses', tool_input={'query': suggested}, tool_result=result))
-                evidence = self._merge_evidence([evidence, result.chunks])
+                evidence = self._merge_evidence([evidence, result.chunks], standalone)
                 answer = self._generate_answer(answer_question, evidence, trace)
         citations = self._extract_citations(answer, evidence)
         self.memory.add_assistant_message(content=answer, retrieved_chunks=evidence, tool_calls=[s.tool_name for s in trace.steps if s.tool_name])

@@ -68,6 +68,33 @@ def matches_coverage(chunk: 'Chunk', coverage: str, by_article: bool=False) -> b
     if chunk.coverage_type == coverage:
         return True
     return by_article and coverage_of_article(chunk.article_number) == coverage
+
+def exclusion_group_key(chunk: 'Chunk') -> str:
+    return coverage_of_article(chunk.article_number) or chunk.chapter or chunk.coverage_type or '_'
+
+def diversify_by_group(chunks: list['Chunk'], limit: int, group_key=exclusion_group_key) -> list['Chunk']:
+    groups: dict[str, list[Chunk]] = {}
+    order: list[str] = []
+    for chunk in chunks:
+        key = group_key(chunk)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(chunk)
+    diversified: list[Chunk] = []
+    depth = 0
+    while len(diversified) < limit:
+        added = False
+        for key in order:
+            if depth < len(groups[key]):
+                diversified.append(groups[key][depth])
+                added = True
+                if len(diversified) >= limit:
+                    break
+        if not added:
+            break
+        depth += 1
+    return diversified
 CHAPTER_NAMES: dict[int, str] = {1: '共同條款', 2: '第三人責任保險', 3: '個人海外旅行不便保險', 4: '個人海外旅行補償保險', 5: '海外旅行急難救助保險'}
 
 class InsuranceDocumentChunker:
