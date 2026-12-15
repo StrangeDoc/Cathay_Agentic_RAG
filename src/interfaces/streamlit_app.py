@@ -21,41 +21,63 @@ def init_session_state():
         st.session_state.initialized = False
     if 'show_trace' not in st.session_state:
         st.session_state.show_trace = True
+    if 'pdf_path' not in st.session_state:
+        st.session_state.pdf_path = ''
+    if 'chunk_count' not in st.session_state:
+        st.session_state.chunk_count = 0
+    if 'index_source' not in st.session_state:
+        st.session_state.index_source = ''
 
 def initialize_agent():
     if st.session_state.initialized:
         return True
     settings = get_settings()
-    with st.spinner('正在初始化系統...'):
-        try:
-            llm = get_llm_provider(settings)
-            vector_dir = settings.vector_store_dir
-            retriever = None
-            if vector_dir.exists() and any(vector_dir.iterdir()):
-                st.info('載入現有索引...')
-                retriever = HybridRetriever(llm_provider=llm, settings=settings)
-                if settings.bm25_index_path.exists():
-                    retriever.load_bm25_index()
-            if retriever is None or not retriever.is_ready:
-                st.info('建立新索引...')
-                chunker = InsuranceDocumentChunker(settings.pdf_path)
-                chunks = chunker.chunk_from_pdf()
-                retriever = HybridRetriever(llm_provider=llm, chunks=chunks, settings=settings)
-                retriever.save_bm25_index()
-            tools = AgentTools(retriever)
-            memory = ConversationMemory()
-            agent = AgentPlanner(llm, tools, memory, settings)
-            st.session_state.retriever = retriever
-            st.session_state.agent = agent
-            st.session_state.initialized = True
-            return True
-        except ValueError as e:
-            st.error(f'初始化失敗: {e}')
-            st.warning('請確認 .env 檔案中已設定 API 金鑰')
-            return False
-        except Exception as e:
-            st.error(f'錯誤: {e}')
-            return False
+    pdf_path = settings.pdf_path.resolve()
+    st.session_state.pdf_path = str(pdf_path)
+    status = st.status('正在初始化系統...', expanded=True)
+    try:
+        llm = get_llm_provider(settings)
+        vector_dir = settings.vector_store_dir
+        retriever = None
+        if vector_dir.exists() and any(vector_dir.iterdir()):
+            status.write('檢查現有索引：`data/vectorstore/numpy_index.pkl`')
+            retriever = HybridRetriever(llm_provider=llm, settings=settings)
+            if settings.bm25_index_path.exists():
+                retriever.load_bm25_index()
+        if retriever is None or not retriever.is_ready:
+            if not pdf_path.exists():
+                status.update(label='找不到 PDF', state='error')
+                st.error(f'找不到 PDF：{pdf_path}')
+                return False
+            status.write(f'正在從 PDF 建立索引：`{pdf_path}`')
+            chunker = InsuranceDocumentChunker(settings.pdf_path)
+            chunks = chunker.chunk_from_pdf()
+            status.write(f'已切出 {len(chunks)} 個條款，正在寫入 BM25 + 向量索引（首次載入嵌入模型會較久）...')
+            retriever = HybridRetriever(llm_provider=llm, chunks=chunks, settings=settings)
+            retriever.save_bm25_index()
+            st.session_state.index_source = 'rebuilt'
+        else:
+            st.session_state.index_source = 'loaded'
+        chunk_count = len(retriever.bm25.chunks) or len(retriever.vector.chunks)
+        tools = AgentTools(retriever)
+        memory = ConversationMemory()
+        agent = AgentPlanner(llm, tools, memory, settings)
+        st.session_state.retriever = retriever
+        st.session_state.agent = agent
+        st.session_state.chunk_count = chunk_count
+        st.session_state.initialized = True
+        status.update(label=f'索引就緒（{chunk_count} 個條款）', state='complete')
+        st.rerun()
+        return True
+    except ValueError as e:
+        status.update(label='初始化失敗', state='error')
+        st.error(f'初始化失敗: {e}')
+        st.warning('請確認 .env 檔案中已設定 API 金鑰')
+        return False
+    except Exception as e:
+        status.update(label='初始化失敗', state='error')
+        st.error(f'錯誤: {e}')
+        return False
 
 def display_trace(trace):
     with st.expander('🔍 執行軌跡', expanded=False):
@@ -87,6 +109,10 @@ def main():
     init_session_state()
     with st.sidebar:
         st.header('設定')
+        st.caption(f"PDF：{st.session_state.pdf_path or get_settings().pdf_path.resolve()}")
+        if st.session_state.initialized:
+            source = '已載入現有索引' if st.session_state.index_source == 'loaded' else '已重新建立索引'
+            st.success(f'{source} · {st.session_state.chunk_count} 個條款')
         st.session_state.show_trace = st.checkbox('顯示執行軌跡', value=st.session_state.show_trace, help='顯示 Agent 的思考過程和工具調用')
         if st.button('清除對話'):
             st.session_state.messages = []

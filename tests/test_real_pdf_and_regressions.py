@@ -121,6 +121,18 @@ class TestRealPolicyPdf:
         cited = {c.split()[0] for c in response.citations}
         assert {'第30條', '第27條'} <= cited
 
+    def test_unscoped_exclusions_cover_each_inconvenience_coverage(self, real_agent):
+        result = real_agent.tools.list_exclusions(query='哪些原因屬於不可理賠範圍？')
+        articles = [c.article_number for c in result.chunks]
+        assert articles == [4, 23, 28, 31, 34, 37, 40, 41, 46]
+        assert {4, 23, 31, 34, 40, 41, 46} <= set(articles)
+        assert not {55, 58, 63, 71, 79} & set(articles)
+
+    def test_unscoped_exclusion_question_keeps_those_articles_in_context(self, real_agent):
+        real_agent.run('哪些原因屬於不可理賠範圍？')
+        articles = {c.article_number for c in real_agent.memory.turns[-1].retrieved_chunks}
+        assert {4, 23, 31, 34, 40, 41, 46} <= articles
+
     def test_clarification_is_not_repeated(self, real_agent):
         real_agent.run('我的班機取消了，可以申請理賠嗎？')
         response = real_agent.run('航空公司取消班機，也沒有安排替代班機')

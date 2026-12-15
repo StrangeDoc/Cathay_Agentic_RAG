@@ -2,7 +2,7 @@ import inspect
 from dataclasses import dataclass
 from typing import Any
 from src.ingestion import Chunk
-from src.ingestion.chunker import detect_coverages, normalize_coverage
+from src.ingestion.chunker import coverage_of_article, detect_coverages, normalize_coverage
 from src.retrieval import HybridRetriever
 from src.utils import get_logger
 logger = get_logger(__name__)
@@ -65,9 +65,18 @@ class AgentTools:
     def list_exclusions(self, coverage_filter: str | None=None, query: str | None=None, top_k: int=10) -> ToolResult:
         coverage_filter = normalize_coverage(coverage_filter)
         logger.info('list_exclusions', filter=coverage_filter)
-        search_query = f"{query or ''} 不保事項 不理賠 除外".strip()
-        results = self.retriever.search(query=search_query, top_k=top_k, coverage_filter=coverage_filter, exclusions_only=True)
-        chunks = [r.chunk for r in results]
+        catalog = [c for c in self.retriever.bm25.chunks if c.is_exclusion]
+        if not catalog:
+            catalog = [c for c in self.retriever.vector.chunks if c.is_exclusion]
+        coverages = [coverage_filter] if coverage_filter else detect_coverages(query or '')
+        if coverages:
+            catalog = [c for c in catalog if coverage_of_article(c.article_number) in coverages or (c.chapter_number or 0) == 1]
+            catalog.sort(key=lambda c: c.article_number or 0)
+            chunks = catalog[:max(top_k, len(catalog))]
+        else:
+            core = [c for c in catalog if (c.chapter_number or 0) <= 3]
+            core.sort(key=lambda c: (c.chapter_number or 0, c.article_number or 0))
+            chunks = core
         if chunks:
             articles = [f'第{c.article_number}條' for c in chunks if c.article_number]
             message = f"找到 {len(chunks)} 個不保事項條款：{', '.join(articles)}"
