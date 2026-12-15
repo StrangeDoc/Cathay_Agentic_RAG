@@ -23,12 +23,13 @@ def run_evaluation(test_ids: list[str] | None=None, use_mock: bool=False, output
     logger.info('initializing_components')
     llm = get_llm_provider(settings)
     vector_dir = settings.vector_store_dir
+    retriever = None
     if vector_dir.exists() and any(vector_dir.iterdir()):
         logger.info('loading_existing_index')
         retriever = HybridRetriever(llm_provider=llm, settings=settings)
         if settings.bm25_index_path.exists():
             retriever.load_bm25_index()
-    else:
+    if retriever is None or not retriever.is_ready:
         logger.info('building_new_index')
         chunker = InsuranceDocumentChunker(settings.pdf_path)
         chunks = chunker.chunk_from_pdf()
@@ -83,16 +84,16 @@ def _print_summary(report: dict) -> None:
     print('\n' + '=' * 60)
     print('EVALUATION REPORT')
     print('=' * 60)
-    print(f'\nTimestamp: {report['timestamp']}')
-    print(f'Total Tests: {report['total_tests']}')
-    print(f'Successful: {report['successful_tests']}')
-    print(f'Failed: {report['failed_tests']}')
+    print(f"\nTimestamp: {report['timestamp']}")
+    print(f"Total Tests: {report['total_tests']}")
+    print(f"Successful: {report['successful_tests']}")
+    print(f"Failed: {report['failed_tests']}")
     print('\n' + '-' * 60)
     print('AGGREGATE METRICS')
     print('-' * 60)
     metrics_data = []
     for name, stats in report['metrics_aggregate'].items():
-        metrics_data.append({'Metric': name, 'Mean': f'{stats['mean']:.3f}', 'Min': f'{stats['min']:.3f}', 'Max': f'{stats['max']:.3f}', 'Count': stats['count']})
+        metrics_data.append({'Metric': name, 'Mean': f"{stats['mean']:.3f}", 'Min': f"{stats['min']:.3f}", 'Max': f"{stats['max']:.3f}", 'Count': stats['count']})
     if metrics_data:
         print(tabulate(metrics_data, headers='keys', tablefmt='grid'))
     print('\n' + '-' * 60)
@@ -101,7 +102,7 @@ def _print_summary(report: dict) -> None:
     results_data = []
     for r in report['individual_results']:
         status = '✓' if r['success'] else '✗'
-        results_data.append({'ID': r['test_id'], 'Status': status, 'Latency': f'{r['latency_seconds']:.2f}s', 'Hit Rate': f'{r['metrics'].get('retrieval_hit_rate', 0):.2f}', 'Citations': f'{r['metrics'].get('citation_correctness', 0):.2f}', 'Question': r['question'][:40] + '...' if len(r['question']) > 40 else r['question']})
+        results_data.append({'ID': r['test_id'], 'Status': status, 'Latency': f"{r['latency_seconds']:.2f}s", 'Hit Rate': f"{r['metrics'].get('retrieval_hit_rate', 0):.2f}", 'Citations': f"{r['metrics'].get('citation_correctness', 0):.2f}", 'Question': r['question'][:40] + '...' if len(r['question']) > 40 else r['question']})
     print(tabulate(results_data, headers='keys', tablefmt='grid'))
     print('\n' + '=' * 60)
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
 from src.ingestion import Chunk
+from src.ingestion.chunker import matches_coverage
 from src.llm import LLMProvider
 from src.utils import get_logger
 logger = get_logger(__name__)
@@ -29,6 +30,10 @@ class VectorStoreRetriever:
         logger.info('initialized_vector_store', persist_dir=str(self.persist_dir) if self.persist_dir else 'in-memory', backend='numpy', chunk_count=len(self.chunks))
 
     @property
+    def embedding_id(self) -> str:
+        return str(getattr(self.llm_provider, 'embedding_id', type(self.llm_provider).__name__))
+
+    @property
     def _index_path(self) -> Path | None:
         if not self.persist_dir:
             return None
@@ -40,6 +45,9 @@ class VectorStoreRetriever:
             return
         with path.open('rb') as f:
             data = pickle.load(f)
+        if data.get('embedding_id') != self.embedding_id:
+            logger.warning('vector_index_embedding_mismatch', stored=data.get('embedding_id'), current=self.embedding_id)
+            return
         self.chunks = data['chunks']
         self.embeddings = data['embeddings']
         self._id_to_index = {c.chunk_id: i for i, c in enumerate(self.chunks)}
@@ -50,7 +58,7 @@ class VectorStoreRetriever:
         if not path:
             return
         with path.open('wb') as f:
-            pickle.dump({'chunks': self.chunks, 'embeddings': self.embeddings}, f)
+            pickle.dump({'chunks': self.chunks, 'embeddings': self.embeddings, 'embedding_id': self.embedding_id}, f)
 
     def index(self, chunks: list[Chunk], batch_size: int=100) -> None:
         self.chunks = list(chunks)
@@ -76,7 +84,7 @@ class VectorStoreRetriever:
             return []
         candidates = list(range(len(self.chunks)))
         if coverage_filter:
-            candidates = [i for i in candidates if self.chunks[i].coverage_type == coverage_filter]
+            candidates = [i for i in candidates if matches_coverage(self.chunks[i], coverage_filter, by_article=exclusions_only or claim_docs_only)]
         if exclusions_only:
             candidates = [i for i in candidates if self.chunks[i].is_exclusion]
         if claim_docs_only:

@@ -37,11 +37,42 @@ class Chunk:
             parts.append(f'(p.{page_str})')
         return ' '.join(parts) if parts else self.chunk_id
 ARTICLE_COVERAGE_MAP: dict[int, str] = {**{i: '共同條款' for i in range(1, 18)}, **{i: '第三人責任保險' for i in range(18, 27)}, **{i: '旅程取消' for i in range(27, 30)}, **{i: '班機延誤' for i in range(30, 33)}, **{i: '旅程更改' for i in range(33, 36)}, **{i: '行李延誤' for i in range(36, 39)}, **{i: '行李損失' for i in range(39, 48)}, 45: '旅行文件損失', 46: '旅行文件損失', 47: '旅行文件損失', **{i: '個人海外旅行補償' for i in range(48, 73)}, **{i: '急難救助' for i in range(73, 83)}}
+COVERAGE_KEYWORDS: dict[str, list[str]] = {'行李延誤': ['行李延誤', '行李未送達', '行李沒有送達', '行李沒送達', '行李未到', '行李沒到', '行李晚到', '行李遲到', '行李延遲', '行李未領得'], '行李損失': ['行李遺失', '行李損失', '行李丟失', '行李不見', '行李被偷', '行李遭竊', '行李失竊', '行李被竊', '行李毀損', '行李損壞', '行李破損'], '旅行文件損失': ['旅行文件', '護照', '簽證'], '班機延誤': ['班機延誤', '航班延誤', '飛機延誤', '旅遊延誤', '班機誤點', '航班誤點'], '旅程取消': ['旅程取消', '行程取消', '取消旅程', '取消行程'], '旅程更改': ['旅程更改', '行程更改', '更改旅程', '更改行程'], '第三人責任保險': ['第三人責任', '賠償責任']}
+FLIGHT_WORDS = ('班機', '航班', '飛機', '旅遊', '轉機')
+
+def detect_coverages(text: str) -> list[str]:
+    found: dict[str, int] = {}
+    for coverage, keywords in COVERAGE_KEYWORDS.items():
+        positions = [text.find(k) for k in keywords if k in text]
+        if positions:
+            found[coverage] = min(positions)
+    if '班機延誤' not in found and '延誤' in text and ('行李延誤' not in found or any((w in text for w in FLIGHT_WORDS))):
+        found['班機延誤'] = text.find('延誤')
+    return sorted(found, key=lambda c: found[c])
+
+def coverage_of_article(article_number: int | None) -> str:
+    if article_number is None:
+        return ''
+    return ARTICLE_COVERAGE_MAP.get(article_number, '')
+
+def normalize_coverage(coverage: str | None) -> str | None:
+    if not coverage:
+        return None
+    known = set(ARTICLE_COVERAGE_MAP.values()) | {'不保事項', '理賠文件'}
+    if coverage in known:
+        return coverage
+    detected = detect_coverages(coverage)
+    return detected[0] if detected else coverage
+
+def matches_coverage(chunk: 'Chunk', coverage: str, by_article: bool=False) -> bool:
+    if chunk.coverage_type == coverage:
+        return True
+    return by_article and coverage_of_article(chunk.article_number) == coverage
 CHAPTER_NAMES: dict[int, str] = {1: '共同條款', 2: '第三人責任保險', 3: '個人海外旅行不便保險', 4: '個人海外旅行補償保險', 5: '海外旅行急難救助保險'}
 
 class InsuranceDocumentChunker:
-    CHAPTER_PATTERN = re.compile('第([一二三四五六七八九十]+)章\\s*(.+?)(?:\\n|$)')
-    ARTICLE_PATTERN = re.compile('第([一二三四五六七八九十百]+)條\\s*(.+?)(?:\\n|$)')
+    CHAPTER_PATTERN = re.compile('^[ \\t\u3000]*第([一二三四五六七八九十]+)章[ \\t\u3000]*(.+?)[ \\t\u3000]*$', re.MULTILINE)
+    ARTICLE_PATTERN = re.compile('^[ \\t\u3000]*第([一二三四五六七八九十百]+)條(?![第至及或、，。之])[ \\t\u3000]*(.*?)[ \\t\u3000]*$', re.MULTILINE)
     ARTICLE_NUMBER_PATTERN = re.compile('第([一二三四五六七八九十百]+)條')
     CHINESE_NUMERALS = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '百': 100}
 
@@ -123,7 +154,7 @@ class InsuranceDocumentChunker:
         current_chapter_name = ''
         chapter_matches = list(self.CHAPTER_PATTERN.finditer(text))
         chapter_positions = {m.start(): m for m in chapter_matches}
-        article_matches = list(self.ARTICLE_PATTERN.finditer(text))
+        article_matches = self._find_article_headings(text)
         if not article_matches:
             logger.warning('no_articles_found', text_length=len(text))
             return self._fallback_chunk(text, page_positions)
@@ -154,6 +185,17 @@ class InsuranceDocumentChunker:
             self.chunks.append(chunk)
         logger.info('chunking_complete', chunk_count=len(self.chunks), exclusion_count=sum((1 for c in self.chunks if c.is_exclusion)), claim_doc_count=sum((1 for c in self.chunks if c.is_claim_doc)))
         return self.chunks
+
+    def _find_article_headings(self, text: str) -> list[re.Match]:
+        headings = []
+        last_number = 0
+        for match in self.ARTICLE_PATTERN.finditer(text):
+            number = self._chinese_to_int(match.group(1))
+            if number <= last_number:
+                continue
+            headings.append(match)
+            last_number = number
+        return headings
 
     def _find_pages_for_range(self, start: int, end: int, page_positions: list[tuple[int, int, int]] | None) -> list[int]:
         if not page_positions:

@@ -34,7 +34,7 @@ class HybridRetriever:
 
     def search(self, query: str, top_k: int | None=None, coverage_filter: str | None=None, exclusions_only: bool=False, claim_docs_only: bool=False, rrf_k: int=60) -> list[HybridResult]:
         top_k = top_k or self.settings.retrieval_top_k
-        fetch_k = min(top_k * 3, 50)
+        fetch_k = max(self.settings.retrieval_candidate_k, top_k)
         bm25_results = self.bm25.search(query=query, top_k=fetch_k, coverage_filter=coverage_filter, exclusions_only=exclusions_only, claim_docs_only=claim_docs_only)
         vector_results = self.vector.search(query=query, top_k=fetch_k, coverage_filter=coverage_filter, exclusions_only=exclusions_only, claim_docs_only=claim_docs_only)
         logger.debug('hybrid_search_candidates', bm25_count=len(bm25_results), vector_count=len(vector_results))
@@ -78,7 +78,14 @@ class HybridRetriever:
         for chunk in self.bm25.chunks:
             if chunk.article_number == article_number:
                 return chunk
-        return self.vector.get_chunk_by_id(f'article_{article_number}')
+        for chunk in self.vector.chunks:
+            if chunk.article_number == article_number:
+                return chunk
+        return None
+
+    @property
+    def is_ready(self) -> bool:
+        return bool(self.bm25.chunks) and bool(self.vector.chunks)
 
     def save_bm25_index(self) -> None:
         self.bm25.save(self.settings.bm25_index_path)
