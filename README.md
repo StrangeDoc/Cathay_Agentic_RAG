@@ -1,22 +1,18 @@
-# 旅遊不便險條款問答系統 | Travel Insurance Policy Q&A System
+# 旅遊不便險條款問答系統 | Travel Insurance Policy Q&A
 
-<div align="center">
-
-**Agentic RAG Chatbot for Travel Inconvenience Insurance Policy**
+Agentic RAG chatbot that answers questions about the 海外旅行不便險條款 PDF.
 
 [English](#english) | [繁體中文](#繁體中文)
-
-</div>
 
 ---
 
 ## English
 
-An intelligent chatbot that answers questions about travel inconvenience insurance policies using Agentic RAG (Retrieval-Augmented Generation) techniques. The system autonomously selects tools, adjusts retrieval strategies, and generates answers with source citations.
+This is my take-home for Cathay. You ask a question about the travel inconvenience policy, and the agent decides which tool to use, pulls the matching articles and answers with the 條號 and page it used.
 
-### Architecture
+### How it works
 
-\`\`\`mermaid
+```mermaid
 graph TB
     subgraph User Interface
         CLI[CLI Interface]
@@ -62,260 +58,130 @@ graph TB
     Planner --> OpenAI
     Vector --> Azure
     Vector --> OpenAI
-\`\`\`
+```
 
-### Features
+I split the PDF by article (條), so each chunk is one 條. Retrieval is BM25 with jieba plus a NumPy vector index, merged with RRF. By default the vectors come from the local `BAAI/bge-small-zh-v1.5` model. The agent runs a ReAct-style loop over a few tools (`search_clauses`, `lookup_article`, `list_exclusions`, `get_claim_documents`, `clarify_question`) and keeps the conversation in memory. From the second turn on, follow-up questions are rewritten into a standalone query before searching. The LLM is Azure OpenAI, or any OpenAI-compatible endpoint.
 
-- **Agentic RAG**: Autonomous tool selection and multi-step reasoning
-- **Hybrid Retrieval**: BM25 (with jieba Chinese tokenization) + Vector search
-- **Structure-aware Chunking**: Preserves insurance policy structure (章/條)
-- **Multi-turn Dialogue**: Conversation memory for follow-up questions
-- **Citation Tracking**: Every answer cites specific articles and pages
-- **Execution Trace**: Full transparency into agent decision-making
+### Setup
 
-### Quick Start
+You need Python 3.11 or newer.
 
-\`\`\`bash
-# 1. Clone and setup
-git clone <repo-url>
-cd agentic-rag-chatbot
-
-# 2. Create virtual environment
+```bash
+git clone https://github.com/StrangeDoc/Cathay_Agentic_RAG.git
+cd Cathay_Agentic_RAG
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-
-# 3. Install dependencies
 pip install -r requirements.txt
+```
 
-# 4. Configure API keys
+The policy PDF is already in `data/`, so there's nothing to download for that.
+
+### Try it without API keys
+
+The easiest way to see it run is mock mode. No keys needed, and no model download:
+
+```bash
+python -m src.interfaces.cli ingest --mock
+python -m src.interfaces.cli ask --mock "班機延誤需要準備哪些文件？"
+python -m src.interfaces.cli chat --mock
+python -m eval.run --mock
+```
+
+If there's no `.env` and no keys set, it falls back to the mock LLM by itself, so plain `ask` or `chat` also works. Mock answers come from a rule-based mock, not a real model, so they're only good for checking that the pipeline runs.
+
+### Using Azure OpenAI
+
+```bash
 cp .env.example .env
-# Edit .env with your Azure OpenAI or OpenAI credentials
+```
 
-# 5. Index the document (first time only)
+Then open `.env` and replace the placeholder values with your real Azure OpenAI key, endpoint and deployment names. Don't leave the placeholders in. The code treats them as real credentials, so the first question fails with a connection error. After that:
+
+```bash
 python -m src.interfaces.cli ingest
-
-# 6. Start chatting!
 python -m src.interfaces.cli chat
+```
 
-# Or launch web UI
-streamlit run src/interfaces/streamlit_app.py
-\`\`\`
+When real keys are set, the first `ingest` without `--mock` downloads `BAAI/bge-small-zh-v1.5` from HuggingFace, so you need internet for that once. With no keys it uses the mock embeddings instead, so nothing is downloaded. Use `chat --trace` to see the agent's steps, or `streamlit run src/interfaces/streamlit_app.py` for the web UI. If you switch between mock, local bge and Azure embeddings, the index notices and rebuilds itself. You can also force it with `ingest --force`.
 
-### Commands
+Retrieval is set in `.env`: `RETRIEVAL_TOP_K=8`, `RETRIEVAL_CANDIDATE_K=20`, `RETRIEVAL_FINAL_K=10`.
 
-| Command | Description |
-|---------|-------------|
-| \`python -m src.interfaces.cli ingest\` | Index the PDF document |
-| \`python -m src.interfaces.cli ingest --force\` | Delete and rebuild the index |
-| \`python -m src.interfaces.cli ingest --mock\` | Build the index with mock embeddings (no API, no model download) |
-| \`python -m src.interfaces.cli chat\` | Start interactive CLI chat |
-| \`python -m src.interfaces.cli chat --trace\` | Chat with execution trace |
-| \`python -m src.interfaces.cli chat --mock\` | Chat with mock LLM (no API) |
-| \`python -m src.interfaces.cli ask "question"\` | Ask a single question |
-| \`streamlit run src/interfaces/streamlit_app.py\` | Launch web UI |
-| \`python -m eval.run\` | Run evaluation |
-| \`python -m eval.run --mock\` | Run evaluation with mock LLM |
-| \`pytest\` | Run tests |
+### Tests and eval
 
-### Project Structure
+```bash
+pytest
+python -m eval.run
+```
 
-\`\`\`
-├── data/                     # Data directory
-│   └── 海外旅行不便險條款-2.pdf  # Insurance policy document
-├── src/
-│   ├── config.py            # Configuration management
-│   ├── llm/                 # LLM provider abstraction
-│   │   ├── provider.py      # Azure/OpenAI providers
-│   │   └── mock.py          # Mock provider for testing
-│   ├── ingestion/           # Document processing
-│   │   ├── pdf_parser.py    # PDF text extraction
-│   │   └── chunker.py       # Structure-aware chunking
-│   ├── retrieval/           # Retrieval system
-│   │   ├── bm25.py          # BM25 with Chinese tokenization
-│   │   ├── vector_store.py  # NumPy vector index (local bge embeddings)
-│   │   └── hybrid.py        # Hybrid retrieval (RRF)
-│   ├── agent/               # Agent system
-│   │   ├── planner.py       # ReAct agent loop
-│   │   ├── tools.py         # Agent tools
-│   │   └── memory.py        # Conversation memory
-│   └── interfaces/          # User interfaces
-│       ├── cli.py           # Command-line interface
-│       └── streamlit_app.py # Web UI
-├── eval/                    # Evaluation framework
-│   ├── dataset.py           # Test cases
-│   ├── metrics.py           # Evaluation metrics
-│   └── run.py               # Evaluation runner
-├── tests/                   # Test suite
-├── docs/
-│   └── SLIDES_OUTLINE.md    # Presentation outline
-└── requirements.txt
-\`\`\`
-
-### Design Decisions
-
-1. **Chunking Strategy**: Articles (條) as primary units to preserve legal structure
-2. **Hybrid Retrieval**: BM25 for exact matches + vector for semantic similarity
-3. **Agent Architecture**: ReAct-style with explicit reasoning steps
-4. **Tools Design**: Domain-specific tools for insurance queries
-5. **LLM Provider**: Azure OpenAI primary with OpenAI fallback
-
-### Agent Flow
-
-1. **Follow-up rewriting**: from the second turn on, the latest question is rewritten with the conversation history into a standalone query before any retrieval (e.g. 「那需要準備哪些文件？」 after a flight-delay question becomes 「班機延誤需要準備哪些文件？」). Retrieval and tool choice are redone on the rewritten query, so a follow-up never just reuses the previous turn's clauses. The rewrite shows up as a \`rewrite\` step in the execution trace.
-2. **Ambiguity check**: questions that can map to several coverages (e.g. 「班機取消」 → 班機延誤 第30條, 旅程取消 第27條, 旅程更改 第33條) get a clarification that lists the candidate coverages with citations, instead of a guess. The clarification is asked once; the user's next answer is resolved with the history.
-3. **Tool selection and decomposition**: compound questions are split into standalone sub-questions and each sub-question gets its own tool call (e.g. coverage search plus \`get_claim_documents\`).
-4. **Coverage and document guarantees**: every coverage named in the question gets coverage-filtered retrieval, and when the question asks about documents or how to claim, \`get_claim_documents\` is called for each coverage so the claim-document article (e.g. 第32條, 第38條, 第43條) is always in the context. Claim-document and exclusion articles are matched to their coverage by article number.
-5. **Evidence merge**: results of all tool calls are merged round-robin, de-duplicated and capped, then the answer is generated and checked for groundedness.
-
-### Retrieval Settings
-
-| Variable | Default | Meaning |
-|----------|---------|---------|
-| \`RETRIEVAL_TOP_K\` | 8 | Chunks returned by each retrieval tool call |
-| \`RETRIEVAL_CANDIDATE_K\` | 20 | Candidates fetched from BM25 and from vector search before RRF fusion |
-| \`RETRIEVAL_FINAL_K\` | 10 | Maximum unique chunks passed to the answer prompt |
-
-### Chunking Notes
-
-- An article heading is only recognised at the start of a line, and article numbers must increase. In-text cross-references such as 「因第三十九條第一項第一款所列事故…」 stay inside their article, so the policy yields exactly 82 chunks (第1條–第82條) with unique ids.
-- Printed page numbers at the bottom of each page are removed before chunking.
-
-### Mock Mode
-
-\`--mock\` runs the full pipeline offline: parsing, chunking, BM25, the agent loop, follow-up rewriting, tool routing and the trace are the real code paths. The mock LLM is rule-based and deterministic: it routes tools with keyword rules on the extracted question, rewrites follow-ups with the coverage from the previous user turn, and builds its answer only from the retrieved evidence. Mock embeddings are hashed character bigrams (lexical, not semantic). Mock answers and mock eval scores are for demos and tests only, not quality results.
-
-### Rebuilding the Index
-
-The vector index records which embedding model built it. If you switch between \`--mock\`, local bge and Azure embeddings, the old index is detected and rebuilt automatically. After pulling chunker changes, rebuild once: \`python -m src.interfaces.cli ingest --force\` (or delete \`data/vectorstore/\` and \`data/bm25_index.pkl\`).
-
-### Limitations & Future Improvements
-
-- [ ] Add cross-encoder reranking for better precision
-- [ ] Implement streaming responses for better UX
-- [ ] Add query caching for repeated questions
-- [ ] Support multi-document comparison
-- [ ] Add structured output validation
+The eval set is in `eval/dataset.py`, with single questions, multi-turn cases and a couple of edge cases. It scores retrieval hit rate, citation correctness, tool choice and groundedness, and prints a table. `--output` saves the report as JSON. Mock eval scores only tell you the pipeline works, not how good the answers are.
 
 ---
 
 ## 繁體中文
 
-一個使用 Agentic RAG（檢索增強生成）技術的智能聊天機器人，專門回答旅遊不便險條款相關問題。系統能自主選擇工具、調整檢索策略，並生成具有來源依據的回答。
+這是我做的國泰 take-home。針對海外旅行不便險條款的 PDF 提問，agent 會自己決定要用哪個工具，找出相關條文，回答時附上條號和頁碼。
 
-### 系統架構
+### 架構
 
-參見上方 Mermaid 圖表。
+架構圖在上面的 mermaid。
 
-### 特色功能
+我把 PDF 依「條」切開，一個 chunk 就是一條。檢索用 jieba 斷詞的 BM25 加上 NumPy 向量索引，再用 RRF 合併。向量預設用本地的 `BAAI/bge-small-zh-v1.5`。agent 是 ReAct 風格的迴圈，工具有 `search_clauses`、`lookup_article`、`list_exclusions`、`get_claim_documents`、`clarify_question`，對話會記在 memory 裡。從第二輪開始，追問會先改寫成可以單獨查的問題再去檢索。LLM 用 Azure OpenAI，或任何 OpenAI 相容的 endpoint。
 
-- **Agentic RAG**：自主選擇工具與多步驟推理
-- **混合檢索**：BM25（使用 jieba 中文分詞）+ 向量搜尋
-- **結構感知分塊**：保留保險條款結構（章/條）
-- **多輪對話**：對話記憶支援追問
-- **引用追蹤**：每個回答都引用具體條款與頁碼
-- **執行軌跡**：完整呈現 Agent 決策過程
+### 安裝
 
-### 快速開始
+需要 Python 3.11 以上。
 
-\`\`\`bash
-# 1. 複製專案並進入目錄
-git clone <repo-url>
-cd agentic-rag-chatbot
-
-# 2. 建立虛擬環境
+```bash
+git clone https://github.com/StrangeDoc/Cathay_Agentic_RAG.git
+cd Cathay_Agentic_RAG
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-
-# 3. 安裝相依套件
 pip install -r requirements.txt
+```
 
-# 4. 設定 API 金鑰
+條款 PDF 已經放在 `data/` 了。
+
+### 不用 API 金鑰先跑跑看
+
+最簡單是用 mock 模式，不用金鑰，也不用下載模型：
+
+```bash
+python -m src.interfaces.cli ingest --mock
+python -m src.interfaces.cli ask --mock "班機延誤需要準備哪些文件？"
+python -m src.interfaces.cli chat --mock
+python -m eval.run --mock
+```
+
+如果沒有 `.env`、也沒設金鑰，程式會自己退回用 mock LLM，所以直接下 `ask` 或 `chat` 也可以。mock 的回答是規則式的 mock 產生的，不是真的模型，只適合確認整個流程能跑。
+
+### 接 Azure OpenAI
+
+```bash
 cp .env.example .env
-# 編輯 .env，填入您的 Azure OpenAI 或 OpenAI 金鑰
+```
 
-# 5. 建立索引（首次執行）
+接著打開 `.env`，把裡面的 placeholder 換成真正的 Azure OpenAI 金鑰、endpoint 和 deployment 名稱。placeholder 不要留著，程式會把它當成真的金鑰，第一個問題就會出現 connection error。設好之後：
+
+```bash
 python -m src.interfaces.cli ingest
-
-# 6. 開始對話！
 python -m src.interfaces.cli chat
+```
 
-# 或啟動網頁介面
-streamlit run src/interfaces/streamlit_app.py
-\`\`\`
+有設真正的金鑰時，第一次不加 `--mock` 跑 `ingest` 會從 HuggingFace 下載 `BAAI/bge-small-zh-v1.5`，那一次需要網路。沒有金鑰的話會改用 mock 向量，就不會下載。想看 agent 的步驟可以加 `chat --trace`，要用網頁介面就跑 `streamlit run src/interfaces/streamlit_app.py`。在 mock、本地 bge 和 Azure embedding 之間切換時，索引會自己偵測並重建，也可以用 `ingest --force` 強制重建。
 
-### 指令說明
+檢索參數在 `.env` 裡：`RETRIEVAL_TOP_K=8`、`RETRIEVAL_CANDIDATE_K=20`、`RETRIEVAL_FINAL_K=10`。
 
-| 指令 | 說明 |
-|------|------|
-| \`python -m src.interfaces.cli ingest\` | 索引 PDF 文件 |
-| \`python -m src.interfaces.cli ingest --force\` | 刪除並重建索引 |
-| \`python -m src.interfaces.cli ingest --mock\` | 使用模擬向量建立索引（無需 API、無需下載模型） |
-| \`python -m src.interfaces.cli chat\` | 啟動互動式 CLI 對話 |
-| \`python -m src.interfaces.cli chat --trace\` | 對話並顯示執行軌跡 |
-| \`python -m src.interfaces.cli chat --mock\` | 使用模擬 LLM（無需 API） |
-| \`python -m src.interfaces.cli ask "問題"\` | 詢問單一問題 |
-| \`streamlit run src/interfaces/streamlit_app.py\` | 啟動網頁介面 |
-| \`python -m eval.run\` | 執行評估 |
-| \`python -m eval.run --mock\` | 使用模擬 LLM 執行評估 |
-| \`pytest\` | 執行測試 |
+### 測試與評估
 
-### 設計決策
+```bash
+pytest
+python -m eval.run
+```
 
-1. **分塊策略**：以「條」為主要單位，保留法律文件結構
-2. **混合檢索**：BM25 負責精確匹配，向量搜尋負責語意相似
-3. **Agent 架構**：採用 ReAct 風格，包含明確的推理步驟
-4. **工具設計**：針對保險查詢設計的領域專用工具
-5. **LLM 提供者**：以 Azure OpenAI 為主，OpenAI 為備援
-
-### Agent 流程
-
-1. **追問改寫**：從第二輪開始，系統會先根據對話紀錄把最新問題改寫成可單獨檢索的完整問題（例如延誤問題之後的「那需要準備哪些文件？」會改寫為「班機延誤需要準備哪些文件？」），再重新選擇工具與檢索，不會沿用上一輪的條款。執行軌跡中會顯示 \`rewrite\` 步驟。
-2. **模糊問題澄清**：可能對應多個保障項目的問題（例如「班機取消」可能是班機延誤第30條、旅程取消第27條或旅程更改第33條）會列出相關保障與條款並請用戶澄清，同一個問題只會詢問一次。
-3. **工具選擇與問題分解**：複合問題會分解成可單獨檢索的子問題，每個子問題各自呼叫工具（例如保障條款搜尋加上 \`get_claim_documents\`）。
-4. **保障與文件保證**：問題中提到的每個保障項目都會做限定保障類型的檢索；若問題詢問文件或如何申請理賠，會針對每個保障項目呼叫 \`get_claim_documents\`，確保理賠文件條款（例如第32條、第38條、第43條）一定出現在上下文中。理賠文件與不保事項條款依條號對應到所屬保障項目。
-5. **證據合併**：各工具結果以輪流方式合併、去重並限制數量後生成回答，再做依據檢查。
-
-### 檢索參數
-
-| 變數 | 預設值 | 說明 |
-|------|--------|------|
-| \`RETRIEVAL_TOP_K\` | 8 | 每次工具呼叫回傳的條款數 |
-| \`RETRIEVAL_CANDIDATE_K\` | 20 | RRF 融合前 BM25 與向量搜尋各自取回的候選數 |
-| \`RETRIEVAL_FINAL_K\` | 10 | 傳給回答 prompt 的最多條款數 |
-
-### 分塊說明
-
-- 只有出現在行首、且條號遞增的「第X條」才會被視為條文標題；條文中的交互引用（例如「因第三十九條第一項第一款所列事故…」）會留在原條文內，因此整份條款恰好切成 82 個 chunk（第1條至第82條），id 不重複。
-- 每頁底部的頁碼會在分塊前移除。
-
-### 模擬模式
-
-\`--mock\` 可在離線狀態下執行完整流程：PDF 解析、分塊、BM25、Agent 迴圈、追問改寫、工具路由與執行軌跡都是正式程式碼。模擬 LLM 以規則運作且結果固定：依問題關鍵字選擇工具、用上一輪用戶問題中的保障項目改寫追問，並只根據檢索到的條款組成回答。模擬向量為字元雙字組雜湊（字面相似，非語意）。模擬回答與模擬評估分數僅供展示與測試，不代表實際品質。
-
-### 重建索引
-
-向量索引會記錄建立時使用的 embedding 模型；在 \`--mock\`、本地 bge 與 Azure embedding 之間切換時，系統會偵測並自動重建。更新分塊程式後請重建一次：\`python -m src.interfaces.cli ingest --force\`（或刪除 \`data/vectorstore/\` 與 \`data/bm25_index.pkl\`）。
-
-### 限制與改進方向
-
-- [ ] 加入交叉編碼器重排序以提升精確度
-- [ ] 實作串流回應改善使用體驗
-- [ ] 加入查詢快取處理重複問題
-- [ ] 支援多文件比較
-- [ ] 加入結構化輸出驗證
+評估題組在 `eval/dataset.py`，有單輪、多輪和幾個邊界案例。會算檢索命中率、引用正確性、工具選擇和 groundedness，並印出表格；加 `--output` 可以把報告存成 JSON。mock 的評估分數只能說明流程有跑通，不代表回答品質。
 
 ---
 
 ## License
 
 MIT
-
-## TODO for Candidate
-
-以下是建議的個人化項目，請在面試前完成：
-
-- [ ] 實際測試所有範例問題並記錄結果
-- [ ] 調整 prompts 以改善回答品質
-- [ ] 加入您自己的測試情境
-- [ ] 製作簡報（參考 \`docs/SLIDES_OUTLINE.md\`）
-- [ ] 準備 demo 展示
