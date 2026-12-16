@@ -60,7 +60,7 @@ graph TB
     Vector --> OpenAI
 ```
 
-I split the PDF by article (條), so each chunk is one 條. Retrieval is BM25 with jieba plus a NumPy vector index, merged with RRF. By default the vectors come from the local `BAAI/bge-small-zh-v1.5` model. The agent runs a ReAct-style loop over a few tools (`search_clauses`, `lookup_article`, `list_exclusions`, `get_claim_documents`, `clarify_question`) and keeps the conversation in memory. From the second turn on, follow-up questions are rewritten into a standalone query before searching. The LLM is Azure OpenAI, or any OpenAI-compatible endpoint.
+I split the PDF by article (條), so each chunk is one 條. Retrieval is BM25 with jieba plus a NumPy vector index, merged with RRF. By default the vectors come from the local `BAAI/bge-small-zh-v1.5` model. The agent runs a ReAct-style loop over a few tools (`search_clauses`, `lookup_article`, `list_exclusions`, `get_claim_documents`, `clarify_question`) and keeps the conversation in memory. From the second turn on, follow-up questions are rewritten into a standalone query before searching. The LLM is any OpenAI-compatible endpoint, or Azure OpenAI if you'd rather use that.
 
 ### Setup
 
@@ -89,13 +89,13 @@ python -m eval.run --mock
 
 If there's no `.env` and no keys set, it falls back to the mock LLM by itself, so plain `ask` or `chat` also works. Mock answers come from a rule-based mock, not a real model, so they're only good for checking that the pipeline runs.
 
-### Using Azure OpenAI
+### Using a real LLM
 
 ```bash
 cp .env.example .env
 ```
 
-Then open `.env` and replace the placeholder values with your real Azure OpenAI key, endpoint and deployment names. Don't leave the placeholders in. The code treats them as real credentials, so the first question fails with a connection error. After that:
+Then open `.env` and fill in `LLM_API_KEY`, and set `LLM_BASE_URL` and `LLM_MODEL` for your provider (OpenAI, or any OpenAI-compatible API). The key fields in `.env.example` are empty on purpose. If you copy it and leave them empty, it just uses the mock LLM, same as having no `.env`. If you're on Azure OpenAI, set `LLM_PROVIDER=azure` and fill in the `AZURE_OPENAI_*` values instead. After that:
 
 ```bash
 python -m src.interfaces.cli ingest
@@ -125,7 +125,7 @@ The eval set is in `eval/dataset.py`, with single questions, multi-turn cases an
 
 架構圖在上面的 mermaid。
 
-我把 PDF 依「條」切開，一個 chunk 就是一條。檢索用 jieba 斷詞的 BM25 加上 NumPy 向量索引，再用 RRF 合併。向量預設用本地的 `BAAI/bge-small-zh-v1.5`。agent 是 ReAct 風格的迴圈，工具有 `search_clauses`、`lookup_article`、`list_exclusions`、`get_claim_documents`、`clarify_question`，對話會記在 memory 裡。從第二輪開始，追問會先改寫成可以單獨查的問題再去檢索。LLM 用 Azure OpenAI，或任何 OpenAI 相容的 endpoint。
+我把 PDF 依「條」切開，一個 chunk 就是一條。檢索用 jieba 斷詞的 BM25 加上 NumPy 向量索引，再用 RRF 合併。向量預設用本地的 `BAAI/bge-small-zh-v1.5`。agent 是 ReAct 風格的迴圈，工具有 `search_clauses`、`lookup_article`、`list_exclusions`、`get_claim_documents`、`clarify_question`，對話會記在 memory 裡。從第二輪開始，追問會先改寫成可以單獨查的問題再去檢索。LLM 用任何 OpenAI 相容的 endpoint，想用 Azure OpenAI 也可以。
 
 ### 安裝
 
@@ -154,13 +154,13 @@ python -m eval.run --mock
 
 如果沒有 `.env`、也沒設金鑰，程式會自己退回用 mock LLM，所以直接下 `ask` 或 `chat` 也可以。mock 的回答是規則式的 mock 產生的，不是真的模型，只適合確認整個流程能跑。
 
-### 接 Azure OpenAI
+### 接真正的 LLM
 
 ```bash
 cp .env.example .env
 ```
 
-接著打開 `.env`，把裡面的 placeholder 換成真正的 Azure OpenAI 金鑰、endpoint 和 deployment 名稱。placeholder 不要留著，程式會把它當成真的金鑰，第一個問題就會出現 connection error。設好之後：
+接著打開 `.env`，填入 `LLM_API_KEY`，並依你用的服務設定 `LLM_BASE_URL` 和 `LLM_MODEL`（OpenAI 或任何 OpenAI 相容的 API 都可以）。`.env.example` 裡的金鑰欄位故意留空，複製後沒填的話會跟沒有 `.env` 一樣用 mock LLM。如果要用 Azure OpenAI，就把 `LLM_PROVIDER=azure`，再填 `AZURE_OPENAI_*` 那幾個值。設好之後：
 
 ```bash
 python -m src.interfaces.cli ingest

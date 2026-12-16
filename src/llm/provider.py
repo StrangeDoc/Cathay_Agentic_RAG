@@ -69,23 +69,23 @@ class OpenAICompatibleProvider(LLMProvider):
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.client = OpenAI(api_key=settings.openai_api_key, base_url=settings.openai_api_base)
-        logger.info('initialized_openai_compatible', base_url=settings.openai_api_base, chat_model=settings.openai_chat_model)
+        self.client = OpenAI(api_key=settings.llm_api_key, base_url=settings.llm_base_url)
+        logger.info('initialized_openai_compatible', base_url=settings.llm_base_url, chat_model=settings.llm_model)
 
     def chat(self, messages: list[dict[str, str]], temperature: float=0.1, max_tokens: int=2000, **kwargs: Any) -> str:
-        response = self.client.chat.completions.create(model=self.settings.openai_chat_model, messages=messages, temperature=temperature, max_tokens=max_tokens, **kwargs)
+        response = self.client.chat.completions.create(model=self.settings.llm_model, messages=messages, temperature=temperature, max_tokens=max_tokens, **kwargs)
         return response.choices[0].message.content or ''
 
     @property
     def embedding_id(self) -> str:
         if self.settings.embedding_provider == 'local':
             return embedding_id(self.settings)
-        return f'openai:{self.settings.openai_embedding_model}'
+        return f'openai:{self.settings.llm_embedding_model}'
 
     def embed(self, texts: list[str], **kwargs: Any) -> list[list[float]]:
         if self.settings.embedding_provider == 'local':
             return embed_texts(texts, self.settings, is_query=bool(kwargs.get('is_query')))
-        response = self.client.embeddings.create(model=self.settings.openai_embedding_model, input=texts)
+        response = self.client.embeddings.create(model=self.settings.llm_embedding_model, input=texts)
         return [item.embedding for item in response.data]
 
 def get_llm_provider(settings: Settings | None=None) -> LLMProvider:
